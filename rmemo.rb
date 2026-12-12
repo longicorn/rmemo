@@ -12,22 +12,20 @@ require 'optparse'
 require 'fileutils'
 require 'tempfile'
 
-VERSION = "0.0.9.17"
+VERSION = "0.0.9.18"
 MEMODIR = File.expand_path('~/.rmemo')
 EDITOR = ENV['EDITOR'] || 'vim'
 
 class String
   def to_regxp(option=nil)
-    #return @reg if @reg
+    self =~ /(\/.*\/)([[:alpha:]]*)?/o
 
-    begin
-      raise unless self =~ /\/.*\/[[:alpha:]]/o
-      obj = eval(self)
-      reg = obj if obj.class == Regexp
-    rescue => e
-      reg = Regexp.new(self, option=option)
-    end
-    #@reg = reg
+    search = self
+    search = $1[1..-2] if $1
+    option = $2 if $2
+    reg = Regexp.new(search, option=option)
+
+    @reg = reg
     reg
   end
 
@@ -167,8 +165,18 @@ parser.on("-f", "--fullpath", "put full path format."){
 }
 parser.on("-n", "--num [NUMBER]", String, "puts number memo. NUMBER is 0,1,2,..., 0..9"){|get_arg|
   option[:number] = 0..9
-  option[:number] = eval(get_arg) rescue nil if get_arg
-  unless option[:number]
+  begin
+    raise unless get_arg
+    get_arg =~ /([[:digit:]]*)(\.*)?([[:digit:]]*)?/o
+    raise if $2.size>3
+    exclude_end = $2.size==2 ? false : true
+    raise if $2.size.nonzero? && $3.to_s.size.zero?
+    option[:number] = $1.to_i
+    if $3.size.nonzero?
+      range = Range.new($1.to_i, $3.to_i, exclude_end)
+      option[:number] = range
+    end
+  rescue
     STDERR.puts "Argument Error"
     exit 1
   end
@@ -276,6 +284,7 @@ option.each do |key, val|
     exit
   when :number
     val = val...val+1 if val.kind_of?(Integer)
+    p val
     rmemo_enum = rmemo_enum.to_a[val]
   end
 end
