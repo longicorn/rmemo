@@ -12,7 +12,7 @@ require 'optparse'
 require 'fileutils'
 require 'tempfile'
 
-VERSION = "0.0.9.18"
+VERSION = "0.0.10.0"
 MEMODIR = File.expand_path('~/.rmemo')
 EDITOR = ENV['EDITOR'] || 'vim'
 
@@ -80,22 +80,24 @@ class Memo
     end
   end
 
-  def each
+  def files
     count = 3 - path_depth
+    ret = []
     if @reverse
       Dir.glob("#{@top_path}#{'/*'*count}").each do |path|
         Dir.glob("#{path}/*").each.sort_by{|v|v.split('/')[-1].to_i}.each do |file|
-          yield MemoFile.new(file)
+          ret << MemoFile.new(file)
         end
       end
     else
       #最新の情報がでるように、デフォルトはreverse_eachを使う
       Dir.glob("#{@top_path}#{'/*'*count}").reverse_each do |path|
         Dir.glob("#{path}/*").each.sort_by{|v|v.split('/')[-1].to_i}.reverse_each do |file|
-          yield MemoFile.new(file)
+          ret << MemoFile.new(file)
         end
       end
     end
+    ret
   end
 
   class MemoFile
@@ -177,6 +179,8 @@ parser.on("-n", "--num [NUMBER]", String, "puts number memo. NUMBER is 0,1,2,...
       option[:number] = range
     end
   rescue
+  end
+  unless option[:number]
     STDERR.puts "Argument Error"
     exit 1
   end
@@ -241,7 +245,7 @@ end
 reverse = false
 reverse = true if option.key?(:reverse)
 rmemo = Memo.new("~/.rmemo/#{dir}", reverse)
-rmemo_enum = rmemo.lazy.each
+rmemo_files = rmemo.files
 
 option.each do |key, val|
   case key
@@ -272,7 +276,7 @@ option.each do |key, val|
   case key
   when :search
     val.each do |v|
-      rmemo_enum = rmemo_enum.lazy.select{|memo|memo if memo.search(v, option[:reg_opt])}
+      rmemo_files = rmemo_files.select{|memo|memo if memo.search(v, option[:reg_opt])}
     end
   end
 end
@@ -280,29 +284,27 @@ end
 option.each do |key, val|
   case key
   when :count
-    puts rmemo_enum.to_a.count
+    puts rmemo_files.to_a.count
     exit
   when :number
     val = val...val+1 if val.kind_of?(Integer)
-    p val
-    rmemo_enum = rmemo_enum.to_a[val]
+    rmemo_files = rmemo_files.to_a[val]
   end
 end
 
 option.each do |key, val|
-  rmemo_enum = rmemo_enum.to_a
-  if rmemo_enum.count.zero?
+  if rmemo_files.count.zero?
     STDERR.puts "Error: memo not found"
     exit 1
   end
 
   case key
   when :edit
-    system("#{EDITOR} #{rmemo_enum[0].path}")
+    system("#{EDITOR} #{rmemo_files[0].path}")
     exit
   when :fullpath,:title
-    memos_carry_size = rmemo_enum.count.to_s.size
-    rmemo_enum.each_with_index do |memo,i|
+    memos_carry_size = rmemo_files.count.to_s.size
+    rmemo_files.each_with_index do |memo,i|
       options = nil
       options = (i%2).zero? ? {attr:'bold'} : nil unless option.has_key?(:disable_escape)
 
@@ -315,7 +317,7 @@ option.each do |key, val|
       puts "#{is}:[#{info}]@ #{memo.title}".with_color(options)
     end
   when :put
-    rmemo_enum.each_with_index do |memo,i|
+    rmemo_files.each_with_index do |memo,i|
       contents = memo.contents
       option[:search].each do |key|
         key2 = key.with_color({color:'red'})
